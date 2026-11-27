@@ -56,6 +56,10 @@ struct App {
     layout: Option<Layout>,
     /// The text of each binding being edited, as Volm writes hotkeys. Empty leaves the key as it is on the keyboard.
     texts: HashMap<(u8, Key), String>,
+    /// The pause between the keys of a sequence, in milliseconds. Kept apart from the text so that editing the keys keeps it.
+    delays: HashMap<(u8, Key), u16>,
+    /// The delays last written, as saved; the keyboard cannot report them.
+    delays_written: HashMap<(u8, Key), u16>,
     leds: [Option<LedMode>; MAX_LAYERS as usize],
     /// The LED settings last written, as saved; LEDs are written only when they differ from these.
     leds_written: [Option<LedMode>; MAX_LAYERS as usize],
@@ -68,11 +72,22 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        let mut app = Self {
+        let mut app = Self::empty();
+        if let Err(e) = app.load_saved() {
+            app.status = Some(Status::Error(format!("保存した設定を読めませんでした: {e:#}")));
+        }
+        app.connect();
+        app
+    }
+
+    fn empty() -> Self {
+        Self {
             api: None,
             connection: None,
             layout: None,
             texts: HashMap::new(),
+            delays: HashMap::new(),
+            delays_written: HashMap::new(),
             leds: [None; MAX_LAYERS as usize],
             leds_written: [None; MAX_LAYERS as usize],
             layer: 0,
@@ -80,12 +95,7 @@ impl App {
             recording: false,
             status: None,
             pending: None,
-        };
-        if let Err(e) = app.load_saved() {
-            app.status = Some(Status::Error(format!("保存した設定を読めませんでした: {e:#}")));
         }
-        app.connect();
-        app
     }
 
     fn load_saved(&mut self) -> Result<()> {
@@ -95,14 +105,91 @@ impl App {
         }
         let mapping = Mapping::load(&path)?;
         self.layout = mapping.layout;
+        self.take_mapping(&mapping);
+        self.delays_written = self.delays.clone();
+        self.leds_written = self.leds;
+        Ok(())
+    }
+
+    /// Puts the bindings, delays and LED settings of `mapping` into the editor. Keys the mapping leaves out keep what the editor had.
+    fn take_mapping(&mut self, mapping: &Mapping) {
         for (layer, key, action) in &mapping.bindings {
             self.texts.insert((*layer, *key), action_text(action));
+            match action {
+                Action::Keys { delay_ms, .. } if *delay_ms != 0 => self.delays.insert((*layer, *key), *delay_ms),
+                _ => self.delays.remove(&(*layer, *key)),
+            };
         }
         for (layer, mode) in &mapping.leds {
             self.leds[*layer as usize] = Some(*mode);
-            self.leds_written[*layer as usize] = Some(*mode);
         }
-        Ok(())
+    }
+
+    fn open_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("割り当てファイル", &["json"]).pick_file() else { return };
+        let result = Mapping::load(&path).and_then(|mapping| {
+            if let Some(layout) = self.layout {
+                mapping.check_fits(layout)?;
+            }
+            Ok(mapping)
+        });
+        match result {
+            Ok(mapping) => {
+                self.take_mapping(&mapping);
+                self.status = Some(Status::Info(format!("{} を読み込みました。書き込むまでキーボードは変わりません。", file_name(&path))));
+            }
+            Err(e) => self.status = Some(Status::Error(format!("ファイルを読み込めませんでした: {e:#}"))),
+        }
+    }
+
+    fn save_file(&mut self) {
+        let Some(layout) = self.layout else { return };
+        let Some(path) = rfd::FileDialog::new().add_filter("割り当てファイル", &["json"]).set_file_name("mapping.json").save_file() else { return };
+        let result = (|| -> Result<()> {
+            let layers = (0..MAX_LAYERS)
+                .map(|layer| {
+                    let mut keys: Vec<_> = self.texts.keys().filter(|(l, _)| *l == layer).map(|(_, key)| *key).collect();
+                    keys.sort_by_key(|key| key_order(*key));
+                    keys.into_iter().map(|key| Ok((key, self.editor_action((layer, key))?))).collect::<Result<Vec<_>>>()
+                })
+                .collect::<Result<Vec<_>>>()?;
+            write_mapping_file(&path, layout, &layers, &self.leds)
+        })();
+        self.status = Some(match result {
+            Ok(()) => Status::Info(format!("{} に保存しました。", file_name(&path))),
+            Err(e) => Status::Error(format!("保存できませんでした: {e:#}")),
+        });
+    }
+
+    /// What the editor holds for one key: its text read as an action, with its delay when it is a sequence.
+    fn editor_action(&self, at: (u8, Key)) -> Result<Option<Action>> {
+        let text = self.texts.get(&at).map(String::as_str).unwrap_or_default();
+        let action = parse_text(text).with_context(|| format!("レイヤー {}、{}", at.0 + 1, key_label(at.1)))?;
+        Ok(action.map(|action| match action {
+            Action::Keys { chords, .. } if chords.len() > 1 => Action::Keys { chords, delay_ms: self.delays.get(&at).copied().unwrap_or(0) },
+            other => other,
+        }))
+    }
+
+    /// What the keyboard has, with the delays last written filled in, since the keyboard does not report them.
+    fn on_keyboard(&self) -> Option<KeyboardState> {
+        let connection = self.connection.as_ref()?;
+        let mut state = connection.on_keyboard.clone();
+        for (at, action) in &mut state {
+            if let (Some(Action::Keys { delay_ms, .. }), Some(written)) = (action.as_mut(), self.delays_written.get(at)) {
+                *delay_ms = *written;
+            }
+        }
+        Some(state)
+    }
+
+    fn is_changed(&self, at: (u8, Key), on_keyboard: Option<&KeyboardState>) -> bool {
+        let Some(on_keyboard) = on_keyboard else { return false };
+        match self.editor_action(at) {
+            Ok(None) => false,
+            Ok(Some(action)) => on_keyboard.get(&at).and_then(Option::as_ref) != Some(&action),
+            Err(_) => true,
+        }
     }
 
     /// Finds the keyboard and reads its bindings into the editor, replacing what was there.
@@ -124,6 +211,7 @@ impl App {
         match result {
             Ok(connection) => {
                 self.texts = connection.on_keyboard.iter().map(|(at, action)| (*at, action.as_ref().map(action_text).unwrap_or_default())).collect();
+                self.delays = self.delays_written.clone();
                 self.layout = Some(connection.layout);
                 self.status = Some(Status::Info("キーボードから読み込みました。".into()));
                 self.connection = Some(connection);
@@ -135,12 +223,11 @@ impl App {
     /// The bindings and LED settings to write, or the first binding that cannot be read.
     fn mapping(&self) -> Result<Mapping> {
         let mut bindings = Vec::new();
-        let mut keys: Vec<_> = self.texts.iter().filter(|(_, text)| !text.trim().is_empty()).collect();
-        keys.sort_by_key(|((layer, key), _)| (*layer, key_order(*key)));
-        for ((layer, key), text) in keys {
-            let action = parse_text(text).with_context(|| format!("レイヤー {}、{}", layer + 1, key_label(*key)))?;
-            if let Some(action) = action {
-                bindings.push((*layer, *key, action));
+        let mut keys: Vec<_> = self.texts.keys().copied().collect();
+        keys.sort_by_key(|(layer, key)| (*layer, key_order(*key)));
+        for (layer, key) in keys {
+            if let Some(action) = self.editor_action((layer, key))? {
+                bindings.push((layer, key, action));
             }
         }
         let leds = (0..MAX_LAYERS)
@@ -153,8 +240,8 @@ impl App {
     }
 
     fn prepare_write(&mut self) {
-        let Some(connection) = &self.connection else { return };
-        let plan = self.mapping().and_then(|mapping| sync::plan(&mapping, connection.layout, Some(&connection.on_keyboard)));
+        let (Some(connection), Some(on_keyboard)) = (&self.connection, self.on_keyboard()) else { return };
+        let plan = self.mapping().and_then(|mapping| sync::plan(&mapping, connection.layout, Some(&on_keyboard)));
         match plan {
             Ok(plan) if plan.packets.is_empty() => self.status = Some(Status::Info("キーボードと同じなので、書き込むものはありません。".into())),
             Ok(plan) => self.pending = Some(plan),
@@ -172,6 +259,7 @@ impl App {
         match result {
             Ok(()) => {
                 self.leds_written = self.leds;
+                self.delays_written = self.delays.clone();
                 let saved = self.save();
                 self.status = Some(match saved {
                     Ok(()) => Status::Info(format!("{} 件を書き込みました。", plan.changes.len())),
@@ -184,32 +272,27 @@ impl App {
 
     /// Saves what the keyboard now has, with the LED settings written, so they can be shown next time.
     fn save(&self) -> Result<()> {
-        let Some(connection) = &self.connection else { return Ok(()) };
+        let (Some(connection), Some(on_keyboard)) = (&self.connection, self.on_keyboard()) else { return Ok(()) };
         let layers: Vec<Vec<_>> = (0..MAX_LAYERS)
             .map(|layer| {
-                let mut keys: Vec<_> = connection.on_keyboard.iter().filter(|((l, _), _)| *l == layer).map(|((_, key), action)| (*key, action.clone())).collect();
+                let mut keys: Vec<_> = on_keyboard.iter().filter(|((l, _), _)| *l == layer).map(|((_, key), action)| (*key, action.clone())).collect();
                 keys.sort_by_key(|(key, _)| key_order(*key));
                 keys
             })
             .collect();
-        let mut file = config::file_from_keyboard(connection.layout, &layers);
-        for (layer, led) in file.layers.iter_mut().zip(self.leds_written) {
-            layer.led = led.map(|mode| mode.to_string());
-        }
         let path = saved_path()?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&path, serde_json::to_string_pretty(&file)? + "\n").with_context(|| format!("write {}", path.display()))
+        write_mapping_file(&path, connection.layout, &layers, &self.leds_written)
     }
 
     fn changed_count(&self) -> usize {
-        let Some(connection) = &self.connection else { return 0 };
-        let keys = self
-            .texts
-            .iter()
-            .filter(|((layer, key), text)| is_changed(text, connection.on_keyboard.get(&(*layer, *key)).and_then(Option::as_ref)))
-            .count();
+        let on_keyboard = self.on_keyboard();
+        if on_keyboard.is_none() {
+            return 0;
+        }
+        let keys = self.texts.keys().filter(|at| self.is_changed(**at, on_keyboard.as_ref())).count();
         let leds = (0..MAX_LAYERS as usize).filter(|&i| self.leds[i].is_some() && self.leds[i] != self.leds_written[i]).count();
         keys + leds
     }
@@ -237,6 +320,12 @@ impl eframe::App for App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("キーボードから読み込む").on_hover_text("編集中の内容は、キーボードの今の割り当てで置き換わります。").clicked() {
                         self.connect();
+                    }
+                    if ui.add_enabled(self.layout.is_some(), egui::Button::new("ファイルに保存…")).on_hover_text("編集中の割り当てと LED を、割り当てファイルに保存します。").clicked() {
+                        self.save_file();
+                    }
+                    if ui.button("ファイルを開く…").on_hover_text("割り当てファイルの内容を編集中の割り当てに入れます。書き込むまでキーボードは変わりません。").clicked() {
+                        self.open_file();
                     }
                 });
             });
@@ -302,7 +391,7 @@ impl eframe::App for App {
 impl App {
     fn keyboard_view(&mut self, ui: &mut egui::Ui, layout: Layout) {
         let (rows, cols) = grid(layout.keys);
-        let on_keyboard = self.connection.as_ref().map(|c| &c.on_keyboard);
+        let on_keyboard = self.on_keyboard();
         let mut clicked = None;
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
@@ -312,7 +401,7 @@ impl App {
                         for (action, name) in [(KnobAction::RotateCcw, "左回転"), (KnobAction::Press, "押す"), (KnobAction::RotateCw, "右回転")] {
                             let key = Key::Knob(knob, action);
                             let text = self.texts.get(&(self.layer, key)).map(String::as_str).unwrap_or_default();
-                            let changed = on_keyboard.is_some_and(|k| is_changed(text, k.get(&(self.layer, key)).and_then(Option::as_ref)));
+                            let changed = self.is_changed((self.layer, key), on_keyboard.as_ref());
                             let label = format!("{name}\n{}", shown(text));
                             if key_button(ui, &label, self.selected == key, changed, egui::vec2(124.0, 44.0)).clicked() {
                                 clicked = Some(key);
@@ -332,7 +421,7 @@ impl App {
                         }
                         let key = Key::Button(n);
                         let text = self.texts.get(&(self.layer, key)).map(String::as_str).unwrap_or_default();
-                        let changed = on_keyboard.is_some_and(|k| is_changed(text, k.get(&(self.layer, key)).and_then(Option::as_ref)));
+                        let changed = self.is_changed((self.layer, key), on_keyboard.as_ref());
                         let label = format!("{}\n{}", n + 1, shown(text));
                         if key_button(ui, &label, self.selected == key, changed, egui::vec2(100.0, 68.0)).clicked() {
                             clicked = Some(key);
@@ -385,7 +474,18 @@ impl App {
             }
         });
         ui.add_space(6.0);
-        match parse_text(text) {
+        if let Ok(Some(Action::Keys { chords, .. })) = parse_text(text)
+            && chords.len() > 1
+        {
+            let delay = self.delays.entry(at).or_insert(0);
+            ui.horizontal(|ui| {
+                ui.label("キーとキーの間隔");
+                ui.add(egui::DragValue::new(delay).range(0..=6000).speed(10).suffix(" ms"));
+            });
+            ui.weak("間隔はキーボードから読み出せないので、最後にこのアプリで書き込んだ値を表示しています。");
+            ui.add_space(6.0);
+        }
+        match self.editor_action(at) {
             Ok(Some(action)) => {
                 ui.label(format!("送る内容: {action}"));
                 if uses_extended_function_key(&action) {
@@ -400,7 +500,7 @@ impl App {
                 ui.weak("空のときは書き込みません。");
             }
             Err(e) => {
-                ui.colored_label(ui.visuals().error_fg_color, format!("{e:#}"));
+                ui.colored_label(ui.visuals().error_fg_color, e.root_cause().to_string());
             }
         }
         ui.add_space(6.0);
@@ -488,6 +588,19 @@ fn key_button(ui: &mut egui::Ui, label: &str, selected: bool, changed: bool, siz
     ui.add(button)
 }
 
+/// Writes a mapping file of `layers`, each listing its keys and knob actions with what they send, and the LED settings.
+fn write_mapping_file(path: &std::path::Path, layout: Layout, layers: &[Vec<(Key, Option<Action>)>], leds: &[Option<LedMode>]) -> Result<()> {
+    let mut file = config::file_from_keyboard(layout, layers);
+    for (layer, led) in file.layers.iter_mut().zip(leds) {
+        layer.led = led.map(|mode| mode.to_string());
+    }
+    std::fs::write(path, serde_json::to_string_pretty(&file)? + "\n").with_context(|| format!("write {}", path.display()))
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
 fn saved_path() -> Result<PathBuf> {
     let appdata = std::env::var_os("APPDATA").context("APPDATA is not set")?;
     Ok(PathBuf::from(appdata).join("OpenMiniKeyboardManager").join("mapping.json"))
@@ -541,14 +654,6 @@ fn parse_text(text: &str) -> Result<Option<Action>> {
         [] => Ok(None),
         [one] => Action::parse(one).map(Some),
         many => Action::parse_sequence(many, 0).map(Some),
-    }
-}
-
-fn is_changed(text: &str, on_keyboard: Option<&Action>) -> bool {
-    match parse_text(text) {
-        Ok(None) => false,
-        Ok(Some(action)) => on_keyboard != Some(&action),
-        Err(_) => true,
     }
 }
 
@@ -642,12 +747,33 @@ mod tests {
 
     #[test]
     fn unchanged_keys_are_not_marked() {
-        let ctrl_c = Action::parse("Ctrl+C").unwrap();
-        assert!(!is_changed("Ctrl+C", Some(&ctrl_c)));
-        assert!(!is_changed("", Some(&ctrl_c)));
-        assert!(is_changed("Ctrl+V", Some(&ctrl_c)));
-        assert!(is_changed("Ctrl+C", None));
-        assert!(is_changed("Nope", Some(&ctrl_c)));
+        let at = (0, Key::Button(0));
+        let mut on_keyboard = KeyboardState::new();
+        on_keyboard.insert(at, Some(Action::parse("Ctrl+C").unwrap()));
+        let mut app = App::empty();
+        for (text, changed) in [("Ctrl+C", false), ("", false), ("Ctrl+V", true), ("Nope", true)] {
+            app.texts.insert(at, text.into());
+            assert_eq!(app.is_changed(at, Some(&on_keyboard)), changed, "{text:?}");
+        }
+        on_keyboard.insert(at, None);
+        app.texts.insert(at, "Ctrl+C".into());
+        assert!(app.is_changed(at, Some(&on_keyboard)));
+    }
+
+    #[test]
+    fn a_sequence_differs_when_its_delay_does() {
+        let at = (1, Key::Button(2));
+        let mut on_keyboard = KeyboardState::new();
+        on_keyboard.insert(at, Some(Action::parse_sequence(&["A", "B"], 100).unwrap()));
+        let mut app = App::empty();
+        app.texts.insert(at, "A B".into());
+        app.delays.insert(at, 100);
+        assert!(!app.is_changed(at, Some(&on_keyboard)));
+        app.delays.insert(at, 200);
+        assert!(app.is_changed(at, Some(&on_keyboard)));
+        // A single key has no gap to wait in, so a delay left over from a sequence is dropped.
+        app.texts.insert(at, "A".into());
+        assert_eq!(app.editor_action(at).unwrap(), Some(Action::parse("A").unwrap()));
     }
 
     #[test]
