@@ -31,6 +31,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
+SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\OpenMiniKeyboardManager.exe
 UninstallDisplayName=OpenMiniKeyboardManager
 OutputDir=..\dist

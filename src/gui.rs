@@ -20,8 +20,10 @@ use crate::sync::{self, KeyboardState, Plan};
 
 /// Opens the window and runs until it is closed.
 pub fn run() -> Result<()> {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).context("read the window icon")?;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(icon)
             .with_title("OpenMiniKeyboardManager")
             .with_inner_size([960.0, 620.0])
             .with_min_inner_size([760.0, 520.0]),
