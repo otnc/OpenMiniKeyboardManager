@@ -43,6 +43,8 @@ pub struct Plan {
 
 /// Works out what to send for `mapping` on a keyboard with `layout`. Bindings the keyboard already has in `current` are left out; with `current` as `None`, everything is written. LED settings are always written, since the keyboard cannot report them.
 ///
+/// The keyboard does not report the delay of a sequence either, so a binding with a delay is written unless `current` has that delay: a caller that remembers what it wrote can put it there.
+///
 /// ```ignore
 /// let plan = sync::plan(&mapping, layout, Some(&sync::read_all(&keyboard, layout)?))?;
 /// keyboard.send(&plan.packets)?;
@@ -63,8 +65,7 @@ pub fn plan(mapping: &Mapping, layout: Layout, current: Option<&KeyboardState>) 
     let mut plan = Plan { packets: Vec::new(), changes: Vec::new(), unchanged: 0 };
     for (layer, key, action) in &mapping.bindings {
         let now = current.and_then(|c| c.get(&(*layer, *key))).and_then(Option::as_ref);
-        // A delay is not in what the keyboard reports, so a sequence with one is always written.
-        if now == Some(action) && !has_delay(action) {
+        if now == Some(action) {
             plan.unchanged += 1;
             continue;
         }
@@ -76,10 +77,6 @@ pub fn plan(mapping: &Mapping, layout: Layout, current: Option<&KeyboardState>) 
         plan.packets.extend(Keyboard884x::led(*layer, *mode)?);
     }
     Ok(plan)
-}
-
-fn has_delay(action: &Action) -> bool {
-    matches!(action, Action::Keys { delay_ms, .. } if *delay_ms != 0)
 }
 
 #[cfg(test)]
@@ -106,13 +103,19 @@ mod tests {
     }
 
     #[test]
-    fn writes_everything_without_a_reading_and_always_writes_delays_and_leds() {
+    fn writes_everything_without_a_reading_and_always_writes_leds() {
         let m = mapping(r#"{ "layers": [ { "keys": ["A", { "keys": ["B"], "delay": 10 }], "led": "1 red" } ] }"#);
-        let mut current = KeyboardState::new();
-        current.insert((0, Key::Button(1)), Some(Action::parse("B").unwrap()));
         assert_eq!(plan(&m, LAYOUT, None).unwrap().changes.len(), 3);
-        let with_reading = plan(&m, LAYOUT, Some(&current)).unwrap();
-        assert_eq!(with_reading.changes, ["layer 1, key 1: A", "layer 1, key 2: B (delay 10 ms)", "layer 1, led: 1 red"]);
+    }
+
+    #[test]
+    fn a_delay_counts_as_set_only_when_current_has_it() {
+        let m = mapping(r#"{ "layers": [ { "keys": [{ "keys": ["A", "B"], "delay": 10 }] } ] }"#);
+        let mut current = KeyboardState::new();
+        current.insert((0, Key::Button(0)), Some(Action::parse_sequence(&["A", "B"], 0).unwrap()));
+        assert_eq!(plan(&m, LAYOUT, Some(&current)).unwrap().changes, ["layer 1, key 1: A, B (delay 10 ms)"]);
+        current.insert((0, Key::Button(0)), Some(Action::parse_sequence(&["A", "B"], 10).unwrap()));
+        assert!(plan(&m, LAYOUT, Some(&current)).unwrap().changes.is_empty());
     }
 
     #[test]
