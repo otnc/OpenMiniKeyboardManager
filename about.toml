@@ -1,0 +1,17 @@
+# Settings for cargo-about, which writes THIRD_PARTY_NOTICES.md: bash scripts/gen-notices.sh
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSL-1.0",
+    "ISC",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Only what goes into the Windows executables.
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# This tool itself is listed apart from the crates it uses.
+private = { ignore = true }
