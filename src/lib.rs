@@ -3,6 +3,7 @@
 pub mod config;
 pub mod device;
 pub mod explore;
+pub mod gui;
 pub mod keymap;
 pub mod protocol;
 pub mod sync;
