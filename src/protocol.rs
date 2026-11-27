@@ -50,36 +50,42 @@ impl fmt::Display for Key {
     }
 }
 
-const LED_COLORS: [&str; 7] = ["red", "orange", "yellow", "green", "cyan", "blue", "purple"];
+/// The LED colors by number. Colors 1 to 7 are those of the vendor's software; 0 is no valid color, which the author's 0x8840 shows as white.
+pub const LED_COLORS: [&str; 8] = ["white", "red", "orange", "yellow", "green", "cyan", "blue", "purple"];
 
-/// An LED setting as the vendor's software offers it: a mode numbered 0 to 5 and a color numbered 1 to 7. Only "1 blue" (always lit, blue) is confirmed on a real keyboard; what the other modes do is not known yet.
+/// An LED setting: a mode from 0 to 5 and a color from [`LED_COLORS`]. On the author's 0x8840, mode 0 is off, 1 always lit, 2 and 3 light the keys one after another from the top right or the bottom when a key is pressed, 4 lights the top right key when a key is pressed, and 5 is white whatever the color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LedMode {
-    mode: u8,
-    color: u8,
+    pub mode: u8,
+    pub color: u8,
 }
 
 impl LedMode {
-    /// Reads "<mode> <color>", such as "1 blue": a mode from 0 to 5 and a color named red, orange, yellow, green, cyan, blue or purple, or numbered 1 to 7.
+    pub const MAX_MODE: u8 = 5;
+
+    /// Reads "<mode> <color>", such as "1 blue": a mode from 0 to 5 and a color named as in [`LED_COLORS`] or numbered 0 to 7.
     pub fn parse(s: &str) -> Result<Self> {
         let words: Vec<_> = s.split_whitespace().collect();
         let [mode, color] = words.as_slice() else { bail!("write the LED setting as \"<mode> <color>\", such as \"1 blue\"") };
-        let mode: u8 = mode.parse().ok().filter(|m| *m <= 5).ok_or_else(|| anyhow::anyhow!("LED mode {mode:?} is not 0 to 5"))?;
+        let mode: u8 = mode.parse().ok().filter(|m| *m <= Self::MAX_MODE).ok_or_else(|| anyhow::anyhow!("LED mode {mode:?} is not 0 to {}", Self::MAX_MODE))?;
         let color = match LED_COLORS.iter().position(|c| c.eq_ignore_ascii_case(color)) {
-            Some(i) => i as u8 + 1,
-            None => color.parse().ok().filter(|c| (1..=7).contains(c)).ok_or_else(|| anyhow::anyhow!("unknown LED color {color:?}"))?,
+            Some(i) => i as u8,
+            None => color.parse().ok().filter(|c| (*c as usize) < LED_COLORS.len()).ok_or_else(|| anyhow::anyhow!("unknown LED color {color:?}"))?,
         };
         Ok(Self { mode, color })
     }
 
     fn code(self) -> u8 {
-        (self.color << 4) | self.mode
+        // Code 00 lights the keys white instead of turning them off, so "off" always carries a valid color.
+        let color = if self.mode == 0 && self.color == 0 { 1 } else { self.color };
+        (color << 4) | self.mode
     }
 }
 
 impl fmt::Display for LedMode {
+    /// Writes the setting as [`LedMode::parse`] reads it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "mode {} {}", self.mode, LED_COLORS[self.color as usize - 1])
+        write!(f, "{} {}", self.mode, LED_COLORS[self.color as usize])
     }
 }
 
@@ -369,11 +375,13 @@ mod tests {
 
     #[test]
     fn led_codes_put_color_in_the_high_nibble() {
-        let cases = [("1 red", 0x11), ("1 blue", 0x61), ("0 7", 0x70), ("5 purple", 0x75), ("4 Cyan", 0x54)];
+        let cases = [("1 red", 0x11), ("1 blue", 0x61), ("0 7", 0x70), ("5 purple", 0x75), ("4 Cyan", 0x54), ("1 white", 0x01), ("0 white", 0x10), ("0 0", 0x10)];
         for (input, code) in cases {
-            assert_eq!(LedMode::parse(input).unwrap().code(), code, "{input}");
+            let led = LedMode::parse(input).unwrap();
+            assert_eq!(led.code(), code, "{input}");
+            assert_eq!(LedMode::parse(&led.to_string()).unwrap(), led, "{input}");
         }
-        for input in ["6 red", "1 black", "1 0", "1 8", "1", "backlight blue", "1 blue extra"] {
+        for input in ["6 red", "1 black", "1 8", "1", "backlight blue", "1 blue extra"] {
             assert!(LedMode::parse(input).is_err(), "{input}");
         }
     }
