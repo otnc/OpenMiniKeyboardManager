@@ -1,0 +1,43 @@
+name: Bug report / 不具合の報告
+description: Report something OpenMiniKeyboardManager does wrong / 動きがおかしいときに報告する
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. English or Japanese is fine.
+        報告ありがとうございます。英語でも日本語でも構いません。
+  - type: input
+    attributes:
+      label: Version / バージョン
+      description: "`minikeyboard --version`"
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Keyboard / キーボード
+      description: "The output of `minikeyboard list` and `minikeyboard info`, or the vendor and product ID shown in Device Manager. / `minikeyboard list` と `minikeyboard info` の出力、またはデバイス マネージャーに出る VID と PID。"
+      placeholder: "1189:8840, 12 keys, 2 knobs"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Windows version / Windows のバージョン
+      placeholder: Windows 11 24H2 (x64)
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What happened / 起きたこと
+      description: What you did, step by step, and what happened. / 何を操作したら何が起きたかを、順に書いてください。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What you expected / 本来の動き
+  - type: textarea
+    attributes:
+      label: Mapping file / 割り当てファイル
+      description: "If it is about writing, the mapping file or the output of `minikeyboard export`. / 書き込みに関するときは、割り当てファイルか `minikeyboard export` の出力。"
+      render: json

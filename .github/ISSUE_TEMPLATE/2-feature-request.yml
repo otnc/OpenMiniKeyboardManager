@@ -1,0 +1,19 @@
+name: Feature request / 機能の提案
+description: Suggest something OpenMiniKeyboardManager should do / 足したい機能や変えたい動きを提案する
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the suggestion. English or Japanese is fine.
+        提案ありがとうございます。英語でも日本語でも構いません。
+  - type: textarea
+    attributes:
+      label: Feature / 提案する機能
+      description: What you would like it to do. / 何ができるようになってほしいかを書いてください。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Why / 使う場面
+      description: When it would help, and how. / その機能があると、どんな場面で何が楽になるかを書いてください。
