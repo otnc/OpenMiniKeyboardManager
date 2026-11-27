@@ -1,0 +1,8 @@
+import { defineConfig } from "kiritan";
+
+// Builds README.md and CONTRIBUTING.md (English, the default) and README.ja.md and CONTRIBUTING.ja.md at the repository root from base/*.base.md: npm run docs
+export default defineConfig({
+  locales: { default: "en", list: ["en", "ja"] },
+  sources: [{ glob: "base/*.base.md", strategy: "inline" }],
+  naming: { template: "{base}.{locale}.{ext}" },
+});

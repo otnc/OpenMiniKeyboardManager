@@ -1,0 +1,13 @@
+{
+  "name": "open-mini-keyboard-manager-docs",
+  "private": true,
+  "description": "Builds the English and Japanese documents from base/*.base.md with kiritan",
+  "license": "MIT",
+  "scripts": {
+    "docs": "kiritan build",
+    "docs:verify": "kiritan verify"
+  },
+  "devDependencies": {
+    "kiritan": "0.7.1"
+  }
+}
