@@ -17,6 +17,7 @@ Bug reports, suggestions and pull requests are welcome. This document explains h
 - Node.js 18.3 or later, for the documents
 - [Inno Setup 6](https://jrsoftware.org/isinfo.php), for the installer
 - [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9, for `THIRD_PARTY_NOTICES.md`: `cargo install --locked cargo-about --features cli`
+- [uv](https://docs.astral.sh/uv/), only to draw the icon again
 
 ## Build and run
 
@@ -81,8 +82,9 @@ These files are generated. Do not edit them by hand; change their source and gen
 |---|---|---|
 | `README.md`, `README.ja.md`, `CONTRIBUTING.md`, `CONTRIBUTING.ja.md` | `base/*.base.md` | `npm ci` once, then `npm run docs` |
 | `THIRD_PARTY_NOTICES.md` | `Cargo.lock`, `about.toml`, `about.hbs` | `bash scripts/gen-notices.sh` |
+| `assets/icon.png`, `assets/icon.ico` | `scripts/gen-icon.py` | `uv run scripts/gen-icon.py` |
 
-The documents are built with [kiritan](https://github.com/otnc/kiritan): each `base/*.base.md` holds the English and Japanese text side by side in `:::kiritan{locale=…}` blocks. Change both languages together. `bash scripts/check-generated.sh` generates everything again and fails if anything differs from what is committed.
+The documents are built with [kiritan](https://github.com/otnc/kiritan): each `base/*.base.md` holds the English and Japanese text side by side in `:::kiritan{locale=…}` blocks. Change both languages together. `bash scripts/check-generated.sh` generates the documents and the notices again and fails if anything differs from what is committed. The icon is drawn again only when its script changes; `build.rs` puts it and the version information into the executables.
 
 ## Code rules
 

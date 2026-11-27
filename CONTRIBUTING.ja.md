@@ -17,6 +17,7 @@
 - Node.js 18.3 以降 (文書の生成に使います)
 - [Inno Setup 6](https://jrsoftware.org/isinfo.php) (インストーラーの作成に使います)
 - [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9 (`THIRD_PARTY_NOTICES.md` の生成に使います)。`cargo install --locked cargo-about --features cli` で入れます。
+- [uv](https://docs.astral.sh/uv/) (アイコンを描き直すときだけ使います)
 
 ## ビルドと実行
 
@@ -81,8 +82,9 @@ cargo test
 |---|---|---|
 | `README.md`、`README.ja.md`、`CONTRIBUTING.md`、`CONTRIBUTING.ja.md` | `base/*.base.md` | 最初に一度 `npm ci`、そのあと `npm run docs` |
 | `THIRD_PARTY_NOTICES.md` | `Cargo.lock`、`about.toml`、`about.hbs` | `bash scripts/gen-notices.sh` |
+| `assets/icon.png`、`assets/icon.ico` | `scripts/gen-icon.py` | `uv run scripts/gen-icon.py` |
 
-文書は [kiritan](https://github.com/otnc/kiritan) で作ります。`base/*.base.md` には、英語と日本語の文章を `:::kiritan{locale=…}` のブロックに分けて並べて書きます。直すときは両方の言語をそろえて直してください。`bash scripts/check-generated.sh` は、すべてを生成し直して、コミットされたものと違えば失敗します。
+文書は [kiritan](https://github.com/otnc/kiritan) で作ります。`base/*.base.md` には、英語と日本語の文章を `:::kiritan{locale=…}` のブロックに分けて並べて書きます。直すときは両方の言語をそろえて直してください。`bash scripts/check-generated.sh` は、文書と `THIRD_PARTY_NOTICES.md` を生成し直して、コミットされたものと違えば失敗します。アイコンは、スクリプトを変えたときだけ描き直します。アイコンとバージョン情報は、`build.rs` が実行ファイルに入れます。
 
 ## コードの決まり
 

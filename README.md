@@ -2,6 +2,8 @@
 
 **English** | [日本語](README.ja.md)
 
+<p align="center"><img src="assets/icon.png" alt="" width="128"></p>
+
 A Windows tool that writes key, knob and LED settings to cheap USB macro pads sold as "Mini Keyboard" (CH57x based, vendor ID `1189`). It replaces the vendor's software, and can also read back what the keyboard has.
 
 > [!Note]

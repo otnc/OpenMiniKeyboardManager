@@ -2,6 +2,8 @@
 
 [English](README.md) | **日本語**
 
+<p align="center"><img src="assets/icon.png" alt="" width="128"></p>
+
 「Mini Keyboard」の名前で売られている安価な USB マクロパッド (CH57x 系、ベンダー ID `1189`) に、キー、ノブ、LED の設定を書き込む Windows 用のツールです。販売元のソフトの代わりに使えて、キーボードに今入っている設定を読み出すこともできます。
 
 > [!Note]
