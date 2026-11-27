@@ -1,20 +1,14 @@
-mod config;
-mod device;
-mod explore;
-mod keymap;
-mod protocol;
+//! The command-line tool: list, export, validate and upload mappings, and research commands.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use hidapi::HidApi;
 
-use crate::config::{Layout, Mapping};
-use crate::device::Keyboard;
-use crate::keymap::Action;
-use crate::protocol::{Key, Keyboard884x, LedMode, MAX_LAYERS, Packet};
+use open_mini_keyboard_manager::config::{self, Mapping};
+use open_mini_keyboard_manager::protocol::{self, Keyboard884x, LedMode, MAX_LAYERS, Packet};
+use open_mini_keyboard_manager::{device, explore, sync};
 
 /// Programs the keys and knobs of USB mini keyboards with vendor ID 1189.
 #[derive(Parser)]
@@ -100,7 +94,7 @@ fn main() -> Result<()> {
         Command::Export { out } => {
             let (_, keyboard) = device::open_single(&HidApi::new()?)?;
             let layout = keyboard.layout()?;
-            let layers = (0..MAX_LAYERS).map(|layer| read_bindings(&keyboard, layout, layer)).collect::<Result<Vec<_>>>()?;
+            let layers = (0..MAX_LAYERS).map(|layer| sync::read_layer(&keyboard, layout, layer)).collect::<Result<Vec<_>>>()?;
             let file = config::file_from_keyboard(layout, &layers);
             let text = serde_json::to_string_pretty(&file)? + "\n";
             match out {
@@ -153,77 +147,27 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Reads and decodes every key and knob action on `layer` (from 0).
-fn read_bindings(keyboard: &Keyboard, layout: Layout, layer: u8) -> Result<Vec<(Key, Option<Action>)>> {
-    let decoder = Keyboard884x::new(layout.keys, layout.knobs)?;
-    keyboard
-        .read_layer(layout, layer)?
-        .iter()
-        .map(|record| decoder.decode(record).with_context(|| format!("layer {}", layer + 1)))
-        .collect()
-}
-
-/// Writes the bindings of `mapping` that differ from what the keyboard has, or all of them with `force`. LED settings are always written, since the keyboard cannot report them.
+/// Writes the bindings of `mapping` that differ from what the keyboard has, or all of them with `force`.
 fn upload(mapping: &Mapping, dry_run: bool, force: bool) -> Result<()> {
     let (target, keyboard) = device::open_single(&HidApi::new()?)?;
     let layout = keyboard.layout()?;
-    if let Some(declared) = mapping.layout {
-        anyhow::ensure!(
-            declared == layout,
-            "the file is for {} keys and {} knobs, but the keyboard has {} keys and {} knobs",
-            declared.keys,
-            declared.knobs,
-            layout.keys,
-            layout.knobs
-        );
+    let current = if force { None } else { Some(sync::read_all(&keyboard, layout)?) };
+    let plan = sync::plan(mapping, layout, current.as_ref())?;
+    for change in &plan.changes {
+        println!("{change}");
     }
-    mapping.check_fits(layout)?;
-    let encoder = Keyboard884x::new(layout.keys, layout.knobs)?;
-
-    let mut current: HashMap<(u8, Key), Option<Action>> = HashMap::new();
-    if !force {
-        let mut layers: Vec<u8> = mapping.bindings.iter().map(|(layer, _, _)| *layer).collect();
-        layers.sort_unstable();
-        layers.dedup();
-        for layer in layers {
-            for (key, action) in read_bindings(&keyboard, layout, layer)? {
-                current.insert((layer, key), action);
-            }
-        }
-    }
-
-    let mut packets = Vec::new();
-    let mut unchanged = 0;
-    for (layer, key, action) in &mapping.bindings {
-        // A delay is not in what the keyboard reports, so a sequence with one is always written.
-        let same = matches!(current.get(&(*layer, *key)), Some(Some(now)) if now == action && !has_delay(action));
-        if same {
-            unchanged += 1;
-            continue;
-        }
-        println!("layer {}, {key}: {action}", layer + 1);
-        packets.extend(encoder.bind(*layer, *key, action)?);
-    }
-    for (layer, mode) in &mapping.leds {
-        println!("layer {}, led: {mode}", layer + 1);
-        packets.extend(Keyboard884x::led(*layer, *mode)?);
-    }
-    if unchanged > 0 {
-        println!("{unchanged} keys already set as the file says were skipped.");
+    if plan.unchanged > 0 {
+        println!("{} keys already set as the file says were skipped.", plan.unchanged);
     }
     if dry_run {
-        print_packets(&packets);
-    } else if packets.is_empty() {
+        print_packets(&plan.packets);
+    } else if plan.packets.is_empty() {
         println!("Nothing to write.");
     } else {
-        keyboard.send(&packets)?;
-        println!("Sent {} packets to {target}.", packets.len());
+        keyboard.send(&plan.packets)?;
+        println!("Sent {} packets to {target}.", plan.packets.len());
     }
     Ok(())
-}
-
-fn has_delay(action: &Action) -> bool {
-    matches!(action, Action::Keys { delay_ms, .. } if *delay_ms != 0)
 }
 
 fn print_mapping(mapping: &Mapping) {
