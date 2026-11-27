@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! The mapping file: which key sends what, on each layer.
 //!
 //! ```json
@@ -79,7 +82,10 @@ impl Binding {
         match action {
             Action::Keys { chords, delay_ms: 0 } if chords.len() == 1 => Binding::One(chords[0].to_string()),
             Action::Keys { chords, delay_ms: 0 } => Binding::Sequence(chords.iter().map(ToString::to_string).collect()),
-            Action::Keys { chords, delay_ms } => Binding::Delayed { keys: chords.iter().map(ToString::to_string).collect(), delay: *delay_ms },
+            Action::Keys { chords, delay_ms } => Binding::Delayed {
+                keys: chords.iter().map(ToString::to_string).collect(),
+                delay: *delay_ms,
+            },
             Action::Media(_) | Action::Mouse { .. } => Binding::One(action.to_string()),
         }
     }
@@ -115,7 +121,11 @@ impl Mapping {
                 }
             }
             for (n, knob) in (0u8..).zip(&layer_file.knobs) {
-                let actions = [(KnobAction::RotateCcw, &knob.ccw), (KnobAction::Press, &knob.press), (KnobAction::RotateCw, &knob.cw)];
+                let actions = [
+                    (KnobAction::RotateCcw, &knob.ccw),
+                    (KnobAction::Press, &knob.press),
+                    (KnobAction::RotateCw, &knob.cw),
+                ];
                 for (action, binding) in actions {
                     if let Some(binding) = binding {
                         let key = Key::Knob(n, action);
@@ -127,7 +137,11 @@ impl Mapping {
                 leds.push((layer, LedMode::parse(led).with_context(|| format!("layer {}, led", layer + 1))?));
             }
         }
-        let mapping = Self { layout: file.layout, bindings, leds };
+        let mapping = Self {
+            layout: file.layout,
+            bindings,
+            leds,
+        };
         if let Some(layout) = mapping.layout {
             mapping.check_fits(layout)?;
         }
@@ -141,7 +155,13 @@ impl Mapping {
                 Key::Button(n) => n < layout.keys,
                 Key::Knob(n, _) => n < layout.knobs,
             };
-            ensure!(fits, "layer {}, {key}: the keyboard has {} keys and {} knobs", layer + 1, layout.keys, layout.knobs);
+            ensure!(
+                fits,
+                "layer {}, {key}: the keyboard has {} keys and {} knobs",
+                layer + 1,
+                layout.keys,
+                layout.knobs
+            );
         }
         Ok(())
     }
@@ -189,20 +209,27 @@ mod tests {
     }"#;
 
     fn written(mapping: &Mapping) -> Vec<String> {
-        mapping.bindings.iter().map(|(layer, key, action)| format!("{} {key}: {action}", layer + 1)).collect()
+        mapping
+            .bindings
+            .iter()
+            .map(|(layer, key, action)| format!("{} {key}: {action}", layer + 1))
+            .collect()
     }
 
     #[test]
     fn reads_bindings_in_order_and_skips_null() {
         let mapping = Mapping::parse(EXAMPLE).unwrap();
-        assert_eq!(written(&mapping), [
-            "1 key 1: F13",
-            "1 key 3: Ctrl+A, Ctrl+C",
-            "1 key 4: A, B (delay 100 ms)",
-            "1 knob 1 ccw: VolumeDown",
-            "1 knob 1 cw: VolumeUp",
-            "2 key 1: F14",
-        ]);
+        assert_eq!(
+            written(&mapping),
+            [
+                "1 key 1: F13",
+                "1 key 3: Ctrl+A, Ctrl+C",
+                "1 key 4: A, B (delay 100 ms)",
+                "1 knob 1 ccw: VolumeDown",
+                "1 knob 1 cw: VolumeUp",
+                "2 key 1: F14",
+            ]
+        );
         assert_eq!(mapping.leds.len(), 1);
     }
 
@@ -254,7 +281,11 @@ mod tests {
         let expected: Vec<_> = layers
             .iter()
             .zip(0u8..)
-            .flat_map(|(bindings, layer)| bindings.iter().filter_map(move |(key, action)| action.as_ref().map(|a| (layer, *key, a.clone()))))
+            .flat_map(|(bindings, layer)| {
+                bindings
+                    .iter()
+                    .filter_map(move |(key, action)| action.as_ref().map(|a| (layer, *key, a.clone())))
+            })
             .collect();
         let mut actual = mapping.bindings.clone();
         let order = |(layer, key, _): &(u8, Key, Action)| (*layer, key.to_string());

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! Programs USB mini keyboards with vendor ID 1189 (CH57x macro pads) over HID: key and knob bindings per layer, and LEDs.
 
 pub mod config;

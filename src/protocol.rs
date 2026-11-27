@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! The messages that program keyboards with product IDs 0x8840, 0x8842 and 0x8850.
 //!
 //! Ported from ch57x-keyboard-tool by Mikhail Trishchenkov (MIT License); see THIRD_PARTY_NOTICES.md.
@@ -66,11 +69,21 @@ impl LedMode {
     /// Reads "<mode> <color>", such as "1 blue": a mode from 0 to 5 and a color named as in [`LED_COLORS`] or numbered 0 to 7.
     pub fn parse(s: &str) -> Result<Self> {
         let words: Vec<_> = s.split_whitespace().collect();
-        let [mode, color] = words.as_slice() else { bail!("write the LED setting as \"<mode> <color>\", such as \"1 blue\"") };
-        let mode: u8 = mode.parse().ok().filter(|m| *m <= Self::MAX_MODE).ok_or_else(|| anyhow::anyhow!("LED mode {mode:?} is not 0 to {}", Self::MAX_MODE))?;
+        let [mode, color] = words.as_slice() else {
+            bail!("write the LED setting as \"<mode> <color>\", such as \"1 blue\"")
+        };
+        let mode: u8 = mode
+            .parse()
+            .ok()
+            .filter(|m| *m <= Self::MAX_MODE)
+            .ok_or_else(|| anyhow::anyhow!("LED mode {mode:?} is not 0 to {}", Self::MAX_MODE))?;
         let color = match LED_COLORS.iter().position(|c| c.eq_ignore_ascii_case(color)) {
             Some(i) => i as u8,
-            None => color.parse().ok().filter(|c| (*c as usize) < LED_COLORS.len()).ok_or_else(|| anyhow::anyhow!("unknown LED color {color:?}"))?,
+            None => color
+                .parse()
+                .ok()
+                .filter(|c| (*c as usize) < LED_COLORS.len())
+                .ok_or_else(|| anyhow::anyhow!("unknown LED color {color:?}"))?,
         };
         Ok(Self { mode, color })
     }
@@ -130,10 +143,16 @@ impl Keyboard884x {
                 let [low, high] = usage.to_le_bytes();
                 msg.extend([0, low, high]);
             }
-            Action::Mouse { action: MouseAction::Click(buttons), modifiers } => {
+            Action::Mouse {
+                action: MouseAction::Click(buttons),
+                modifiers,
+            } => {
                 msg.extend([0x01, *modifiers, *buttons]);
             }
-            Action::Mouse { action: MouseAction::Wheel(delta), modifiers } => {
+            Action::Mouse {
+                action: MouseAction::Wheel(delta),
+                modifiers,
+            } => {
                 msg.extend([0x03, *modifiers, 0, 0, 0, *delta as u8]);
             }
         }
@@ -146,11 +165,7 @@ impl Keyboard884x {
             let [low, high] = delay_ms.to_le_bytes();
             packets.push(packet(&[0x03, 0xFE, key_id, layer + 1, 0x05, low, high]));
         }
-        packets.extend([
-            packet(&[0x03, 0xAA, 0xAA]),
-            packet(&[0x03, 0xFD, 0xFE, 0xFF]),
-            packet(&[0x03, 0xAA, 0xAA]),
-        ]);
+        packets.extend([packet(&[0x03, 0xAA, 0xAA]), packet(&[0x03, 0xFD, 0xFE, 0xFF]), packet(&[0x03, 0xAA, 0xAA])]);
         Ok(packets)
     }
 
@@ -174,10 +189,18 @@ impl Keyboard884x {
             0 => None,
             1 => match r[10] {
                 0 if r[11] == 0 => None,
-                0 => Some(Action::Keys { chords: vec![Chord { modifiers: r[11], usage: 0 }], delay_ms: 0 }),
+                0 => Some(Action::Keys {
+                    chords: vec![Chord { modifiers: r[11], usage: 0 }],
+                    delay_ms: 0,
+                }),
                 count => {
                     ensure!(count as usize <= MAX_CHORDS, "{key}: {count} keys in a sequence");
-                    let chords = (0..count as usize).map(|i| Chord { modifiers: r[11 + 2 * i], usage: r[12 + 2 * i] }).collect();
+                    let chords = (0..count as usize)
+                        .map(|i| Chord {
+                            modifiers: r[11 + 2 * i],
+                            usage: r[12 + 2 * i],
+                        })
+                        .collect();
                     Some(Action::Keys { chords, delay_ms: 0 })
                 }
             },
@@ -186,8 +209,14 @@ impl Keyboard884x {
                 usage => Some(Action::Media(usage)),
             },
             3 => match r[10] {
-                0x01 => Some(Action::Mouse { action: MouseAction::Click(r[12]), modifiers: r[11] }),
-                0x03 => Some(Action::Mouse { action: MouseAction::Wheel(r[15] as i8), modifiers: r[11] }),
+                0x01 => Some(Action::Mouse {
+                    action: MouseAction::Click(r[12]),
+                    modifiers: r[11],
+                }),
+                0x03 => Some(Action::Mouse {
+                    action: MouseAction::Wheel(r[15] as i8),
+                    modifiers: r[11],
+                }),
                 other => bail!("{key}: mouse action {other:#04x} (moving or dragging) is not supported"),
             },
             kind => bail!("{key}: unknown kind {kind}: {:02x?}", trimmed_slice(&r)),
@@ -250,7 +279,10 @@ pub fn read_layer(keys: u8, knobs: u8, layer: u8) -> Packet {
 /// Reads a packet written in hexadecimal, spaces allowed. Refuses the commands that the vendor's software uses to update the firmware (0xEF) and to change the model the keyboard reports (0xFC), since a wrong one could leave the keyboard unusable.
 pub fn parse_raw(s: &str) -> Result<Packet> {
     let hex: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    ensure!(hex.len().is_multiple_of(2) && hex.len() <= 2 * PACKET_LEN, "{s:?} is not up to {PACKET_LEN} bytes of hexadecimal");
+    ensure!(
+        hex.len().is_multiple_of(2) && hex.len() <= 2 * PACKET_LEN,
+        "{s:?} is not up to {PACKET_LEN} bytes of hexadecimal"
+    );
     let bytes = (0..hex.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
@@ -294,34 +326,52 @@ mod tests {
 
     #[test]
     fn key_combination() {
-        assert_packets(&bind(Key::Button(0), "Ctrl+A"), &with_store(&[&[0x03, 0xFE, 0x01, 0x01, 0x01, 0, 0, 0, 0, 0, 0x01, 0x01, 0x04]]));
+        assert_packets(
+            &bind(Key::Button(0), "Ctrl+A"),
+            &with_store(&[&[0x03, 0xFE, 0x01, 0x01, 0x01, 0, 0, 0, 0, 0, 0x01, 0x01, 0x04]]),
+        );
     }
 
     #[test]
     fn media_key() {
-        assert_packets(&bind(Key::Button(1), "VolumeUp"), &with_store(&[&[0x03, 0xFE, 0x02, 0x01, 0x02, 0, 0, 0, 0, 0, 0, 0xE9]]));
+        assert_packets(
+            &bind(Key::Button(1), "VolumeUp"),
+            &with_store(&[&[0x03, 0xFE, 0x02, 0x01, 0x02, 0, 0, 0, 0, 0, 0, 0xE9]]),
+        );
     }
 
     #[test]
     fn mouse_click() {
-        assert_packets(&bind(Key::Button(2), "MouseLeft"), &with_store(&[&[0x03, 0xFE, 0x03, 0x01, 0x03, 0, 0, 0, 0, 0, 0x01, 0x00, 0x01]]));
+        assert_packets(
+            &bind(Key::Button(2), "MouseLeft"),
+            &with_store(&[&[0x03, 0xFE, 0x03, 0x01, 0x03, 0, 0, 0, 0, 0, 0x01, 0x00, 0x01]]),
+        );
     }
 
     #[test]
     fn mouse_wheel() {
-        let up = Action::Mouse { action: MouseAction::Wheel(3), modifiers: 0 };
+        let up = Action::Mouse {
+            action: MouseAction::Wheel(3),
+            modifiers: 0,
+        };
         let packets = Keyboard884x::new(12, 3).unwrap().bind(0, Key::Button(4), &up).unwrap();
-        assert_packets(&packets, &with_store(&[&[0x03, 0xFE, 0x05, 0x01, 0x03, 0, 0, 0, 0, 0, 0x03, 0x00, 0, 0, 0, 0x03]]));
+        assert_packets(
+            &packets,
+            &with_store(&[&[0x03, 0xFE, 0x05, 0x01, 0x03, 0, 0, 0, 0, 0, 0x03, 0x00, 0, 0, 0, 0x03]]),
+        );
     }
 
     #[test]
     fn delay_adds_a_message_before_storing() {
         let action = Action::parse_sequence(&["Ctrl+A"], 1000).unwrap();
         let packets = Keyboard884x::new(12, 3).unwrap().bind(0, Key::Button(0), &action).unwrap();
-        assert_packets(&packets, &with_store(&[
-            &[0x03, 0xFE, 0x01, 0x01, 0x01, 0, 0, 0, 0, 0, 0x01, 0x01, 0x04],
-            &[0x03, 0xFE, 0x01, 0x01, 0x05, 0xE8, 0x03],
-        ]));
+        assert_packets(
+            &packets,
+            &with_store(&[
+                &[0x03, 0xFE, 0x01, 0x01, 0x01, 0, 0, 0, 0, 0, 0x01, 0x01, 0x04],
+                &[0x03, 0xFE, 0x01, 0x01, 0x05, 0xE8, 0x03],
+            ]),
+        );
     }
 
     #[test]
@@ -333,7 +383,10 @@ mod tests {
 
     #[test]
     fn modifier_alone_is_sent_with_count_zero() {
-        assert_packets(&bind(Key::Button(0), "Ctrl"), &with_store(&[&[0x03, 0xFE, 0x01, 0x01, 0x01, 0, 0, 0, 0, 0, 0x00, 0x01]]));
+        assert_packets(
+            &bind(Key::Button(0), "Ctrl"),
+            &with_store(&[&[0x03, 0xFE, 0x01, 0x01, 0x01, 0, 0, 0, 0, 0, 0x00, 0x01]]),
+        );
     }
 
     #[test]
@@ -375,7 +428,16 @@ mod tests {
 
     #[test]
     fn led_codes_put_color_in_the_high_nibble() {
-        let cases = [("1 red", 0x11), ("1 blue", 0x61), ("0 7", 0x70), ("5 purple", 0x75), ("4 Cyan", 0x54), ("1 white", 0x01), ("0 white", 0x10), ("0 0", 0x10)];
+        let cases = [
+            ("1 red", 0x11),
+            ("1 blue", 0x61),
+            ("0 7", 0x70),
+            ("5 purple", 0x75),
+            ("4 Cyan", 0x54),
+            ("1 white", 0x01),
+            ("0 white", 0x10),
+            ("0 0", 0x10),
+        ];
         for (input, code) in cases {
             let led = LedMode::parse(input).unwrap();
             assert_eq!(led.code(), code, "{input}");
@@ -398,7 +460,11 @@ mod tests {
             ("03 fa 01 01 01 00 00 00 00 00 01 00 04", Key::Button(0), "A"),
             ("03 fa 02 01 01 00 00 00 00 00 01 01 19", Key::Button(1), "Ctrl+V"),
             // Leftovers of a longer binding follow the media usage.
-            ("03 fa 06 01 02 00 00 00 00 00 01 b6 00 00 04 00 05 00 06 00 07", Key::Button(5), "MediaPrevious"),
+            (
+                "03 fa 06 01 02 00 00 00 00 00 01 b6 00 00 04 00 05 00 06 00 07",
+                Key::Button(5),
+                "MediaPrevious",
+            ),
             ("03 fa 10 01 02 00 00 00 00 00 01 ea", Key::Knob(0, KnobAction::RotateCcw), "VolumeDown"),
             ("03 fa 14 01 02 00 00 00 00 00 01 8a 01", Key::Knob(1, KnobAction::Press), "LaunchMail"),
             ("03 fa 15 01 02 00 00 00 00 00 01 6f", Key::Knob(1, KnobAction::RotateCw), "BrightnessUp"),
@@ -451,9 +517,9 @@ mod tests {
     #[test]
     fn led_messages() {
         let packets = Keyboard884x::led(0, LedMode::parse("1 blue").unwrap()).unwrap();
-        assert_packets(&packets, &[
-            &[0x03, 0xFE, 0xB0, 0x01, 0x08, 0, 0, 0, 0, 0, 0x01, 0x00, 0x61],
-            &[0x03, 0xFD, 0xFE, 0xFF],
-        ]);
+        assert_packets(
+            &packets,
+            &[&[0x03, 0xFE, 0xB0, 0x01, 0x08, 0, 0, 0, 0, 0, 0x01, 0x00, 0x61], &[0x03, 0xFD, 0xFE, 0xFF]],
+        );
     }
 }

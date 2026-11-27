@@ -2,6 +2,15 @@
 name = "open-mini-keyboard-manager"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
+description = "Programs the keys, knobs and LEDs of USB mini keyboards (CH57x macro pads, vendor ID 1189) on Windows"
+authors = ["otoneko."]
+license = "MIT"
+repository = "https://github.com/otnc/OpenMiniKeyboardManager"
+readme = "README.md"
+keywords = ["keyboard", "macropad", "ch57x", "hid"]
+categories = ["command-line-utilities", "hardware-support"]
+publish = false
 
 [dependencies]
 anyhow = "1.0.105"
@@ -15,3 +24,8 @@ serde_json = "1.0.154"
 [[bin]]
 name = "OpenMiniKeyboardManager"
 path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

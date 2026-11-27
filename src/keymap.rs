@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! What a key of the keyboard sends, written as in the hotkey settings of Volm: "Ctrl+Shift+Q", "F13", "MediaPlayPause".
 
 use std::fmt;
@@ -22,26 +25,78 @@ const MODIFIER_NAMES: [(u8, &str); 4] = [
 
 /// Keys other than letters, digits and F1 to F24, with their usage on the HID keyboard page (0x07).
 const KEY_USAGES: &[(&str, u8)] = &[
-    ("Enter", 0x28), ("Escape", 0x29), ("Backspace", 0x2A), ("Tab", 0x2B), ("Space", 0x2C),
-    ("-", 0x2D), ("=", 0x2E), ("[", 0x2F), ("]", 0x30), ("\\", 0x31),
-    (";", 0x33), ("'", 0x34), ("`", 0x35), (",", 0x36), (".", 0x37), ("/", 0x38),
-    ("CapsLock", 0x39), ("PrintScreen", 0x46), ("ScrollLock", 0x47), ("Pause", 0x48),
-    ("Insert", 0x49), ("Home", 0x4A), ("PageUp", 0x4B), ("Delete", 0x4C), ("End", 0x4D), ("PageDown", 0x4E),
-    ("Right", 0x4F), ("Left", 0x50), ("Down", 0x51), ("Up", 0x52),
-    ("NumLock", 0x53), ("NumDivide", 0x54), ("NumMultiply", 0x55), ("NumSubtract", 0x56), ("NumAdd", 0x57),
-    ("NumEnter", 0x58), ("Num1", 0x59), ("Num2", 0x5A), ("Num3", 0x5B), ("Num4", 0x5C), ("Num5", 0x5D),
-    ("Num6", 0x5E), ("Num7", 0x5F), ("Num8", 0x60), ("Num9", 0x61), ("Num0", 0x62), ("NumDecimal", 0x63),
+    ("Enter", 0x28),
+    ("Escape", 0x29),
+    ("Backspace", 0x2A),
+    ("Tab", 0x2B),
+    ("Space", 0x2C),
+    ("-", 0x2D),
+    ("=", 0x2E),
+    ("[", 0x2F),
+    ("]", 0x30),
+    ("\\", 0x31),
+    (";", 0x33),
+    ("'", 0x34),
+    ("`", 0x35),
+    (",", 0x36),
+    (".", 0x37),
+    ("/", 0x38),
+    ("CapsLock", 0x39),
+    ("PrintScreen", 0x46),
+    ("ScrollLock", 0x47),
+    ("Pause", 0x48),
+    ("Insert", 0x49),
+    ("Home", 0x4A),
+    ("PageUp", 0x4B),
+    ("Delete", 0x4C),
+    ("End", 0x4D),
+    ("PageDown", 0x4E),
+    ("Right", 0x4F),
+    ("Left", 0x50),
+    ("Down", 0x51),
+    ("Up", 0x52),
+    ("NumLock", 0x53),
+    ("NumDivide", 0x54),
+    ("NumMultiply", 0x55),
+    ("NumSubtract", 0x56),
+    ("NumAdd", 0x57),
+    ("NumEnter", 0x58),
+    ("Num1", 0x59),
+    ("Num2", 0x5A),
+    ("Num3", 0x5B),
+    ("Num4", 0x5C),
+    ("Num5", 0x5D),
+    ("Num6", 0x5E),
+    ("Num7", 0x5F),
+    ("Num8", 0x60),
+    ("Num9", 0x61),
+    ("Num0", 0x62),
+    ("NumDecimal", 0x63),
     ("Apps", 0x65),
 ];
 
 /// Keys on the HID consumer page (0x0C). The names match the virtual keys Windows makes of them.
 const MEDIA_USAGES: &[(&str, u16)] = &[
-    ("BrightnessUp", 0x6F), ("BrightnessDown", 0x70),
-    ("MediaNext", 0xB5), ("MediaPrevious", 0xB6), ("MediaStop", 0xB7), ("MediaPlayPause", 0xCD),
-    ("VolumeMute", 0xE2), ("VolumeUp", 0xE9), ("VolumeDown", 0xEA),
-    ("LaunchMedia", 0x183), ("LaunchMail", 0x18A), ("LaunchApp2", 0x192), ("LaunchApp1", 0x194),
-    ("BrowserSearch", 0x221), ("BrowserHome", 0x223), ("BrowserBack", 0x224), ("BrowserForward", 0x225),
-    ("BrowserStop", 0x226), ("BrowserRefresh", 0x227), ("BrowserFavorites", 0x22A),
+    ("BrightnessUp", 0x6F),
+    ("BrightnessDown", 0x70),
+    ("MediaNext", 0xB5),
+    ("MediaPrevious", 0xB6),
+    ("MediaStop", 0xB7),
+    ("MediaPlayPause", 0xCD),
+    ("VolumeMute", 0xE2),
+    ("VolumeUp", 0xE9),
+    ("VolumeDown", 0xEA),
+    ("LaunchMedia", 0x183),
+    ("LaunchMail", 0x18A),
+    ("LaunchApp2", 0x192),
+    ("LaunchApp1", 0x194),
+    ("BrowserSearch", 0x221),
+    ("BrowserHome", 0x223),
+    ("BrowserBack", 0x224),
+    ("BrowserForward", 0x225),
+    ("BrowserStop", 0x226),
+    ("BrowserRefresh", 0x227),
+    ("BrowserFavorites", 0x22A),
 ];
 
 /// One chord of a key sequence: modifiers held while a key is pressed. `usage` is 0 for a chord of modifiers only.
@@ -78,7 +133,8 @@ impl Action {
     /// ```
     pub fn parse(s: &str) -> Result<Self> {
         let (modifiers, key) = split_modifiers(s)?;
-        let consumer = strip_prefix_ignore_case(key, "Consumer").and_then(|hex| u16::from_str_radix(hex, 16).ok().filter(|&u| u != 0 && (1..=3).contains(&hex.len())));
+        let consumer =
+            strip_prefix_ignore_case(key, "Consumer").and_then(|hex| u16::from_str_radix(hex, 16).ok().filter(|&u| u != 0 && (1..=3).contains(&hex.len())));
         if let Some(usage) = lookup(MEDIA_USAGES, key).or(consumer) {
             ensure!(modifiers == 0, "media key {key:?} cannot take modifiers in {s:?}");
             return Ok(Action::Media(usage));
@@ -87,7 +143,10 @@ impl Action {
             ensure!(modifiers & modifier::WIN == 0, "a mouse action takes only Ctrl, Shift and Alt in {s:?}");
             return Ok(Action::Mouse { action, modifiers });
         }
-        Ok(Action::Keys { chords: vec![parse_chord(s)?], delay_ms: 0 })
+        Ok(Action::Keys {
+            chords: vec![parse_chord(s)?],
+            delay_ms: 0,
+        })
     }
 
     /// Reads a key sequence: each item is a combination of keyboard keys, typed in order.
@@ -102,7 +161,10 @@ fn parse_chord(s: &str) -> Result<Chord> {
     let (modifiers, key) = split_modifiers(s)?;
     if let Some(m) = modifier_bit(key) {
         // A modifier alone is held, so it can combine with keys pressed on the computer's keyboard.
-        return Ok(Chord { modifiers: modifiers | m, usage: 0 });
+        return Ok(Chord {
+            modifiers: modifiers | m,
+            usage: 0,
+        });
     }
     let usage = key_usage(key).ok_or_else(|| anyhow!("unknown key {key:?} in {s:?}"))?;
     Ok(Chord { modifiers, usage })
@@ -246,7 +308,10 @@ mod tests {
     use super::*;
 
     fn keys(chords: &[(u8, u8)]) -> Action {
-        Action::Keys { chords: chords.iter().map(|&(modifiers, usage)| Chord { modifiers, usage }).collect(), delay_ms: 0 }
+        Action::Keys {
+            chords: chords.iter().map(|&(modifiers, usage)| Chord { modifiers, usage }).collect(),
+            delay_ms: 0,
+        }
     }
 
     #[test]
@@ -269,8 +334,20 @@ mod tests {
             ("MediaPlayPause", Action::Media(0xCD)),
             ("VolumeDown", Action::Media(0xEA)),
             ("LaunchApp2", Action::Media(0x192)),
-            ("MouseLeft", Action::Mouse { action: MouseAction::Click(0x01), modifiers: 0 }),
-            ("Ctrl+WheelUp", Action::Mouse { action: MouseAction::Wheel(1), modifiers: modifier::CTRL }),
+            (
+                "MouseLeft",
+                Action::Mouse {
+                    action: MouseAction::Click(0x01),
+                    modifiers: 0,
+                },
+            ),
+            (
+                "Ctrl+WheelUp",
+                Action::Mouse {
+                    action: MouseAction::Wheel(1),
+                    modifiers: modifier::CTRL,
+                },
+            ),
         ];
         for (input, expected) in cases {
             assert_eq!(&Action::parse(input).unwrap(), expected, "{input}");
@@ -280,14 +357,42 @@ mod tests {
     #[test]
     fn rejects_what_the_keyboard_cannot_send() {
         // "+" has no usage of its own on the HID keyboard page; it is Shift and "=".
-        for input in ["", "F25", "F0", "Hyper+A", "Ctrl+", "Ctrl++", "Ctrl+VolumeUp", "Win+MouseLeft", "Q+Ctrl", "HID03", "HID1", "Consumer0", "Consumer1234", "MouseButtons08", "MouseButtons00"] {
+        for input in [
+            "",
+            "F25",
+            "F0",
+            "Hyper+A",
+            "Ctrl+",
+            "Ctrl++",
+            "Ctrl+VolumeUp",
+            "Win+MouseLeft",
+            "Q+Ctrl",
+            "HID03",
+            "HID1",
+            "Consumer0",
+            "Consumer1234",
+            "MouseButtons08",
+            "MouseButtons00",
+        ] {
             assert!(Action::parse(input).is_err(), "{input:?} should be rejected");
         }
     }
 
     #[test]
     fn writes_back_what_it_reads() {
-        for input in ["Ctrl+Shift+Q", "F13", "Alt+Win", "MediaPlayPause", "Shift+WheelDown", "Num5", "HID8A", "Ctrl+-", "BrightnessDown", "Consumer123", "MouseButtons03"] {
+        for input in [
+            "Ctrl+Shift+Q",
+            "F13",
+            "Alt+Win",
+            "MediaPlayPause",
+            "Shift+WheelDown",
+            "Num5",
+            "HID8A",
+            "Ctrl+-",
+            "BrightnessDown",
+            "Consumer123",
+            "MouseButtons03",
+        ] {
             assert_eq!(Action::parse(input).unwrap().to_string(), input);
         }
     }
@@ -295,10 +400,19 @@ mod tests {
     #[test]
     fn sequence_keeps_order_and_delay() {
         let action = Action::parse_sequence(&["Ctrl+A", "B"], 250).unwrap();
-        assert_eq!(action, Action::Keys {
-            chords: vec![Chord { modifiers: modifier::CTRL, usage: 0x04 }, Chord { modifiers: 0, usage: 0x05 }],
-            delay_ms: 250,
-        });
+        assert_eq!(
+            action,
+            Action::Keys {
+                chords: vec![
+                    Chord {
+                        modifiers: modifier::CTRL,
+                        usage: 0x04
+                    },
+                    Chord { modifiers: 0, usage: 0x05 }
+                ],
+                delay_ms: 250,
+            }
+        );
         assert_eq!(action.to_string(), "Ctrl+A, B (delay 250 ms)");
         assert!(Action::parse_sequence(&["VolumeUp"], 0).is_err());
     }

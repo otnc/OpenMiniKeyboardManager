@@ -1,2 +1,13 @@
+# Cargo build output
 /target/
+
+# Release packages
+/dist/
+
+# Documentation tooling
+node_modules/
+local.kiritanconfig
+
+# Local files
 /.private/
+CLAUDE.local.md

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! Reading what the keyboard has and working out what to write, shared by the command line and the window.
 
 use std::collections::HashMap;
@@ -62,7 +65,11 @@ pub fn plan(mapping: &Mapping, layout: Layout, current: Option<&KeyboardState>) 
     }
     mapping.check_fits(layout)?;
     let encoder = Keyboard884x::new(layout.keys, layout.knobs)?;
-    let mut plan = Plan { packets: Vec::new(), changes: Vec::new(), unchanged: 0 };
+    let mut plan = Plan {
+        packets: Vec::new(),
+        changes: Vec::new(),
+        unchanged: 0,
+    };
     for (layer, key, action) in &mapping.bindings {
         let now = current.and_then(|c| c.get(&(*layer, *key))).and_then(Option::as_ref);
         if now == Some(action) {

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! A guided experiment for finding what the keyboard's LEDs can do beyond what the vendor's software offers. It sends one LED setting at a time, asks the person watching the keyboard what they see, and appends each answer to a log.
 
 use std::fs::OpenOptions;
@@ -20,7 +23,11 @@ struct Trial {
 
 impl Trial {
     fn new(label: impl Into<String>, packet: Packet) -> Self {
-        Self { label: label.into(), packet, commit: true }
+        Self {
+            label: label.into(),
+            packet,
+            commit: true,
+        }
     }
 }
 
@@ -28,16 +35,25 @@ impl Trial {
 fn round_1(layer: u8) -> Vec<Trial> {
     let mut trials = Vec::new();
     for mode in 0..16u8 {
-        trials.push(Trial::new(format!("モード {mode}、色 6 (コード {:02x})", 0x60 | mode), led_record(layer, 0x60 | mode, &[])));
+        trials.push(Trial::new(
+            format!("モード {mode}、色 6 (コード {:02x})", 0x60 | mode),
+            led_record(layer, 0x60 | mode, &[]),
+        ));
     }
     for color in 0..16u8 {
-        trials.push(Trial::new(format!("モード 1、色 {color} (コード {:02x})", color << 4 | 1), led_record(layer, color << 4 | 1, &[])));
+        trials.push(Trial::new(
+            format!("モード 1、色 {color} (コード {:02x})", color << 4 | 1),
+            led_record(layer, color << 4 | 1, &[]),
+        ));
     }
     for mode in 0..16u8 {
         trials.push(Trial::new(format!("モード {mode}、色 0 (コード {mode:02x})"), led_record(layer, mode, &[])));
     }
     for (index, value) in [(5, 0x05), (6, 0x05), (7, 0x01), (8, 0x01), (9, 0x05), (11, 0x34)] {
-        trials.push(Trial::new(format!("コード 61、バイト {index} を {value:02x} に"), led_record(layer, BLUE, &[(index, value)])));
+        trials.push(Trial::new(
+            format!("コード 61、バイト {index} を {value:02x} に"),
+            led_record(layer, BLUE, &[(index, value)]),
+        ));
     }
     trials
 }
@@ -46,13 +62,27 @@ fn round_1(layer: u8) -> Vec<Trial> {
 fn round_2(layer: u8) -> Vec<Trial> {
     let mut trials = Vec::new();
     for (mode, what) in [(2, "モード 2、赤"), (3, "モード 3、赤"), (4, "モード 4、赤")] {
-        trials.push(Trial::new(format!("{what}: キーを 1 個ずつ何回か押したあと、何個か続けて速く押して。どう光った？"), led_record(layer, 0x10 | mode, &[])));
+        trials.push(Trial::new(
+            format!("{what}: キーを 1 個ずつ何回か押したあと、何個か続けて速く押して。どう光った？"),
+            led_record(layer, 0x10 | mode, &[]),
+        ));
     }
     trials.push(Trial::new("青 (確定あり): 青になってる？", led_record(layer, BLUE, &[])));
-    trials.push(Trial { label: "緑 (確定なし): 緑に変わった？ 青のまま？".into(), packet: led_record(layer, 0x41, &[]), commit: false });
-    trials.push(Trial { label: "赤 (確定なし): 赤に変わった？".into(), packet: led_record(layer, 0x11, &[]), commit: false });
+    trials.push(Trial {
+        label: "緑 (確定なし): 緑に変わった？ 青のまま？".into(),
+        packet: led_record(layer, 0x41, &[]),
+        commit: false,
+    });
+    trials.push(Trial {
+        label: "赤 (確定なし): 赤に変わった？".into(),
+        packet: led_record(layer, 0x11, &[]),
+        commit: false,
+    });
     trials.push(Trial::new("青 (確定あり): 青に戻った？", led_record(layer, BLUE, &[])));
-    trials.push(Trial::new("青 (確定あり): ケーブルを挿したまま側面のスイッチを無線側にして、そのあと戻して。LED はどうなった？", led_record(layer, BLUE, &[])));
+    trials.push(Trial::new(
+        "青 (確定あり): ケーブルを挿したまま側面のスイッチを無線側にして、そのあと戻して。LED はどうなった？",
+        led_record(layer, BLUE, &[]),
+    ));
     trials
 }
 
@@ -63,8 +93,16 @@ pub fn run(keyboard: &Keyboard, layer: u8, round: u8, log: &Path) -> Result<()> 
         2 => round_2(layer),
         _ => bail!("there are rounds 1 and 2"),
     };
-    let mut log_file = OpenOptions::new().create(true).append(true).open(log).with_context(|| format!("open {}", log.display()))?;
-    println!("レイヤー {} で {} 個の設定を試します。設定ごとに、キーの光り方 (色、点滅、時間で変わるか、光らないか) を入力してください。", layer + 1, trials.len());
+    let mut log_file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .with_context(|| format!("open {}", log.display()))?;
+    println!(
+        "レイヤー {} で {} 個の設定を試します。設定ごとに、キーの光り方 (色、点滅、時間で変わるか、光らないか) を入力してください。",
+        layer + 1,
+        trials.len()
+    );
     println!("何も入力せずに Enter で記録せずに次へ、q で中断します。答えは {} に記録します。", log.display());
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
@@ -90,7 +128,10 @@ pub fn run(keyboard: &Keyboard, layer: u8, round: u8, log: &Path) -> Result<()> 
     // The wireless check can leave the keyboard unreachable over USB; the answers are already logged by then.
     match keyboard.send(&[led_record(layer, BLUE, &[]), commit()]) {
         Ok(()) => println!("LED を青に戻しました。"),
-        Err(e) => println!("LED を青に戻せませんでした ({e:#})。キーボードを挿し直してから `minikeyboard led {} 1 blue` を実行してください。", layer + 1),
+        Err(e) => println!(
+            "LED を青に戻せませんでした ({e:#})。キーボードを挿し直してから `minikeyboard led {} 1 blue` を実行してください。",
+            layer + 1
+        ),
     }
     Ok(())
 }

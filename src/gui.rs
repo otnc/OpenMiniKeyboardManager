@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! The window for editing the keyboard's bindings and LEDs and writing them.
 //!
 //! The keyboard is the source of truth for bindings: they are read from it when it is connected. LED settings cannot be read back, so the last ones written are kept in the saved mapping file and shown from there.
@@ -32,8 +35,24 @@ const LED_COLOR_NAMES: [&str; 8] = ["白", "赤", "オレンジ", "黄", "緑", 
 
 /// Keys that are hard to record by pressing them, offered in a list.
 const PRESETS: &[(&str, &[&str])] = &[
-    ("拡張キー", &["F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24"]),
-    ("メディア", &["MediaPlayPause", "MediaNext", "MediaPrevious", "MediaStop", "VolumeUp", "VolumeDown", "VolumeMute", "BrightnessUp", "BrightnessDown"]),
+    (
+        "拡張キー",
+        &["F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24"],
+    ),
+    (
+        "メディア",
+        &[
+            "MediaPlayPause",
+            "MediaNext",
+            "MediaPrevious",
+            "MediaStop",
+            "VolumeUp",
+            "VolumeDown",
+            "VolumeMute",
+            "BrightnessUp",
+            "BrightnessDown",
+        ],
+    ),
     ("マウス", &["MouseLeft", "MouseRight", "MouseMiddle", "WheelUp", "WheelDown"]),
 ];
 
@@ -126,7 +145,9 @@ impl App {
     }
 
     fn open_file(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("割り当てファイル", &["json"]).pick_file() else { return };
+        let Some(path) = rfd::FileDialog::new().add_filter("割り当てファイル", &["json"]).pick_file() else {
+            return;
+        };
         let result = Mapping::load(&path).and_then(|mapping| {
             if let Some(layout) = self.layout {
                 mapping.check_fits(layout)?;
@@ -136,7 +157,10 @@ impl App {
         match result {
             Ok(mapping) => {
                 self.take_mapping(&mapping);
-                self.status = Some(Status::Info(format!("{} を読み込みました。書き込むまでキーボードは変わりません。", file_name(&path))));
+                self.status = Some(Status::Info(format!(
+                    "{} を読み込みました。書き込むまでキーボードは変わりません。",
+                    file_name(&path)
+                )));
             }
             Err(e) => self.status = Some(Status::Error(format!("ファイルを読み込めませんでした: {e:#}"))),
         }
@@ -144,13 +168,21 @@ impl App {
 
     fn save_file(&mut self) {
         let Some(layout) = self.layout else { return };
-        let Some(path) = rfd::FileDialog::new().add_filter("割り当てファイル", &["json"]).set_file_name("mapping.json").save_file() else { return };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("割り当てファイル", &["json"])
+            .set_file_name("mapping.json")
+            .save_file()
+        else {
+            return;
+        };
         let result = (|| -> Result<()> {
             let layers = (0..MAX_LAYERS)
                 .map(|layer| {
                     let mut keys: Vec<_> = self.texts.keys().filter(|(l, _)| *l == layer).map(|(_, key)| *key).collect();
                     keys.sort_by_key(|key| key_order(*key));
-                    keys.into_iter().map(|key| Ok((key, self.editor_action((layer, key))?))).collect::<Result<Vec<_>>>()
+                    keys.into_iter()
+                        .map(|key| Ok((key, self.editor_action((layer, key))?)))
+                        .collect::<Result<Vec<_>>>()
                 })
                 .collect::<Result<Vec<_>>>()?;
             write_mapping_file(&path, layout, &layers, &self.leds)
@@ -166,7 +198,10 @@ impl App {
         let text = self.texts.get(&at).map(String::as_str).unwrap_or_default();
         let action = parse_text(text).with_context(|| format!("レイヤー {}、{}", at.0 + 1, key_label(at.1)))?;
         Ok(action.map(|action| match action {
-            Action::Keys { chords, .. } if chords.len() > 1 => Action::Keys { chords, delay_ms: self.delays.get(&at).copied().unwrap_or(0) },
+            Action::Keys { chords, .. } if chords.len() > 1 => Action::Keys {
+                chords,
+                delay_ms: self.delays.get(&at).copied().unwrap_or(0),
+            },
             other => other,
         }))
     }
@@ -206,11 +241,20 @@ impl App {
             let (target, keyboard) = device::open_single(api)?;
             let layout = keyboard.layout()?;
             let on_keyboard = sync::read_all(&keyboard, layout)?;
-            Ok(Connection { name: format!("{:04x}:{:04x}", device::VENDOR_ID, target.product_id), keyboard, layout, on_keyboard })
+            Ok(Connection {
+                name: format!("{:04x}:{:04x}", device::VENDOR_ID, target.product_id),
+                keyboard,
+                layout,
+                on_keyboard,
+            })
         })();
         match result {
             Ok(connection) => {
-                self.texts = connection.on_keyboard.iter().map(|(at, action)| (*at, action.as_ref().map(action_text).unwrap_or_default())).collect();
+                self.texts = connection
+                    .on_keyboard
+                    .iter()
+                    .map(|(at, action)| (*at, action.as_ref().map(action_text).unwrap_or_default()))
+                    .collect();
                 self.delays = self.delays_written.clone();
                 self.layout = Some(connection.layout);
                 self.status = Some(Status::Info("キーボードから読み込みました。".into()));
@@ -240,7 +284,9 @@ impl App {
     }
 
     fn prepare_write(&mut self) {
-        let (Some(connection), Some(on_keyboard)) = (&self.connection, self.on_keyboard()) else { return };
+        let (Some(connection), Some(on_keyboard)) = (&self.connection, self.on_keyboard()) else {
+            return;
+        };
         let plan = self.mapping().and_then(|mapping| sync::plan(&mapping, connection.layout, Some(&on_keyboard)));
         match plan {
             Ok(plan) if plan.packets.is_empty() => self.status = Some(Status::Info("キーボードと同じなので、書き込むものはありません。".into())),
@@ -272,10 +318,16 @@ impl App {
 
     /// Saves what the keyboard now has, with the LED settings written, so they can be shown next time.
     fn save(&self) -> Result<()> {
-        let (Some(connection), Some(on_keyboard)) = (&self.connection, self.on_keyboard()) else { return Ok(()) };
+        let (Some(connection), Some(on_keyboard)) = (&self.connection, self.on_keyboard()) else {
+            return Ok(());
+        };
         let layers: Vec<Vec<_>> = (0..MAX_LAYERS)
             .map(|layer| {
-                let mut keys: Vec<_> = on_keyboard.iter().filter(|((l, _), _)| *l == layer).map(|((_, key), action)| (*key, action.clone())).collect();
+                let mut keys: Vec<_> = on_keyboard
+                    .iter()
+                    .filter(|((l, _), _)| *l == layer)
+                    .map(|((_, key), action)| (*key, action.clone()))
+                    .collect();
                 keys.sort_by_key(|(key, _)| key_order(*key));
                 keys
             })
@@ -293,7 +345,9 @@ impl App {
             return 0;
         }
         let keys = self.texts.keys().filter(|at| self.is_changed(**at, on_keyboard.as_ref())).count();
-        let leds = (0..MAX_LAYERS as usize).filter(|&i| self.leds[i].is_some() && self.leds[i] != self.leds_written[i]).count();
+        let leds = (0..MAX_LAYERS as usize)
+            .filter(|&i| self.leds[i].is_some() && self.leds[i] != self.leds_written[i])
+            .count();
         keys + leds
     }
 }
@@ -318,13 +372,25 @@ impl eframe::App for App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("キーボードから読み込む").on_hover_text("編集中の内容は、キーボードの今の割り当てで置き換わります。").clicked() {
+                    if ui
+                        .button("キーボードから読み込む")
+                        .on_hover_text("編集中の内容は、キーボードの今の割り当てで置き換わります。")
+                        .clicked()
+                    {
                         self.connect();
                     }
-                    if ui.add_enabled(self.layout.is_some(), egui::Button::new("ファイルに保存…")).on_hover_text("編集中の割り当てと LED を、割り当てファイルに保存します。").clicked() {
+                    if ui
+                        .add_enabled(self.layout.is_some(), egui::Button::new("ファイルに保存…"))
+                        .on_hover_text("編集中の割り当てと LED を、割り当てファイルに保存します。")
+                        .clicked()
+                    {
                         self.save_file();
                     }
-                    if ui.button("ファイルを開く…").on_hover_text("割り当てファイルの内容を編集中の割り当てに入れます。書き込むまでキーボードは変わりません。").clicked() {
+                    if ui
+                        .button("ファイルを開く…")
+                        .on_hover_text("割り当てファイルの内容を編集中の割り当てに入れます。書き込むまでキーボードは変わりません。")
+                        .clicked()
+                    {
                         self.open_file();
                     }
                 });
@@ -451,14 +517,22 @@ impl App {
         if self.recording {
             ui.label(RichText::new("記録したいキーを押してください…").strong());
         } else {
-            ui.add(egui::TextEdit::singleline(text).hint_text("例: Ctrl+C、F13、MediaPlayPause").desired_width(f32::INFINITY));
+            ui.add(
+                egui::TextEdit::singleline(text)
+                    .hint_text("例: Ctrl+C、F13、MediaPlayPause")
+                    .desired_width(f32::INFINITY),
+            );
         }
         ui.horizontal(|ui| {
             let record = if self.recording { "記録をやめる" } else { "キーを押して記録" };
             if ui.button(record).clicked() {
                 self.recording = !self.recording;
             }
-            if ui.button("空にする").on_hover_text("空のキーは書き込まず、キーボードの今の割り当てを残します。").clicked() {
+            if ui
+                .button("空にする")
+                .on_hover_text("空のキーは書き込まず、キーボードの今の割り当てを残します。")
+                .clicked()
+            {
                 text.clear();
             }
         });
@@ -519,17 +593,21 @@ impl App {
             _ => {}
         }
         if let Some(led) = &mut self.leds[i] {
-            egui::ComboBox::from_id_salt("led mode").selected_text(LED_MODE_NAMES.get(led.mode as usize).copied().unwrap_or("その他")).show_ui(ui, |ui| {
-                for (mode, name) in (0u8..).zip(LED_MODE_NAMES) {
-                    ui.selectable_value(&mut led.mode, mode, name);
-                }
-            });
-            ui.add_enabled_ui(led.mode != 0, |ui| {
-                egui::ComboBox::from_id_salt("led color").selected_text(LED_COLOR_NAMES[led.color as usize]).show_ui(ui, |ui| {
-                    for (color, name) in (0u8..).zip(LED_COLOR_NAMES) {
-                        ui.selectable_value(&mut led.color, color, name);
+            egui::ComboBox::from_id_salt("led mode")
+                .selected_text(LED_MODE_NAMES.get(led.mode as usize).copied().unwrap_or("その他"))
+                .show_ui(ui, |ui| {
+                    for (mode, name) in (0u8..).zip(LED_MODE_NAMES) {
+                        ui.selectable_value(&mut led.mode, mode, name);
                     }
                 });
+            ui.add_enabled_ui(led.mode != 0, |ui| {
+                egui::ComboBox::from_id_salt("led color")
+                    .selected_text(LED_COLOR_NAMES[led.color as usize])
+                    .show_ui(ui, |ui| {
+                        for (color, name) in (0u8..).zip(LED_COLOR_NAMES) {
+                            ui.selectable_value(&mut led.color, color, name);
+                        }
+                    });
             });
         }
         ui.add_space(6.0);
@@ -569,7 +647,13 @@ impl App {
     fn take_recorded_key(&mut self, ui: &egui::Ui) {
         let recorded = ui.input(|input| {
             input.events.iter().find_map(|event| match event {
-                egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } => recorded_text(*key, *modifiers),
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } => recorded_text(*key, *modifiers),
                 _ => None,
             })
         });
@@ -598,7 +682,8 @@ fn write_mapping_file(path: &std::path::Path, layout: Layout, layers: &[Vec<(Key
 }
 
 fn file_name(path: &std::path::Path) -> String {
-    path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+    path.file_name()
+        .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 fn saved_path() -> Result<PathBuf> {
@@ -725,7 +810,11 @@ mod tests {
 
     #[test]
     fn recorded_keys_use_the_names_the_parser_reads() {
-        let ctrl_shift = egui::Modifiers { ctrl: true, shift: true, ..Default::default() };
+        let ctrl_shift = egui::Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        };
         let cases = [
             (egui::Key::A, egui::Modifiers::NONE, Some("A")),
             (egui::Key::Num7, egui::Modifiers::NONE, Some("7")),

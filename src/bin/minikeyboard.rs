@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! The command-line tool: list, export, validate and upload mappings, and research commands.
 
 use std::path::PathBuf;
@@ -94,7 +97,9 @@ fn main() -> Result<()> {
         Command::Export { out } => {
             let (_, keyboard) = device::open_single(&HidApi::new()?)?;
             let layout = keyboard.layout()?;
-            let layers = (0..MAX_LAYERS).map(|layer| sync::read_layer(&keyboard, layout, layer)).collect::<Result<Vec<_>>>()?;
+            let layers = (0..MAX_LAYERS)
+                .map(|layer| sync::read_layer(&keyboard, layout, layer))
+                .collect::<Result<Vec<_>>>()?;
             let file = config::file_from_keyboard(layout, &layers);
             let text = serde_json::to_string_pretty(&file)? + "\n";
             match out {

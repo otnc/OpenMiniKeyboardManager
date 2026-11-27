@@ -1,3 +1,6 @@
+// Copyright (C) 2026 otoneko.
+// SPDX-License-Identifier: MIT
+
 //! Finding the keyboard and sending packets to its configuration interface over HID, so no USB driver has to be installed.
 
 use std::fmt;
@@ -34,11 +37,14 @@ impl fmt::Display for Found {
 
 /// Lists the configuration interfaces of every supported keyboard plugged in.
 pub fn find(api: &HidApi) -> Vec<Found> {
-    api.device_list().filter(|d| is_config_interface(d)).map(|d| Found {
-        product_id: d.product_id(),
-        path: d.path().to_owned(),
-        product: d.product_string().map(str::to_owned),
-    }).collect()
+    api.device_list()
+        .filter(|d| is_config_interface(d))
+        .map(|d| Found {
+            product_id: d.product_id(),
+            path: d.path().to_owned(),
+            product: d.product_string().map(str::to_owned),
+        })
+        .collect()
 }
 
 fn is_config_interface(d: &DeviceInfo) -> bool {
@@ -68,17 +74,34 @@ impl Keyboard {
             // Each packet starts with report ID 0x03, so it only needs the 65th byte of the report added.
             let mut report = [0u8; REPORT_LEN];
             report[..PACKET_LEN].copy_from_slice(p);
-            let written = self.device.write(&report).with_context(|| format!("send packet {} of {}", i + 1, packets.len()))?;
-            ensure!(written == REPORT_LEN, "packet {} of {}: {written} of {REPORT_LEN} bytes were sent", i + 1, packets.len());
+            let written = self
+                .device
+                .write(&report)
+                .with_context(|| format!("send packet {} of {}", i + 1, packets.len()))?;
+            ensure!(
+                written == REPORT_LEN,
+                "packet {} of {}: {written} of {REPORT_LEN} bytes were sent",
+                i + 1,
+                packets.len()
+            );
         }
         Ok(())
     }
 
     /// Asks the keyboard for its numbers of keys and knobs.
     pub fn layout(&self) -> Result<Layout> {
-        let answer = self.query(&protocol::LAYOUT_QUERY, 500)?.context("the keyboard did not answer the layout query")?;
-        ensure!(answer.len() >= 4 && answer[..2] == [0x03, 0xFB], "unexpected answer to the layout query: {:02x?}", protocol::trimmed_slice(&answer));
-        Ok(Layout { keys: answer[2], knobs: answer[3] })
+        let answer = self
+            .query(&protocol::LAYOUT_QUERY, 500)?
+            .context("the keyboard did not answer the layout query")?;
+        ensure!(
+            answer.len() >= 4 && answer[..2] == [0x03, 0xFB],
+            "unexpected answer to the layout query: {:02x?}",
+            protocol::trimmed_slice(&answer)
+        );
+        Ok(Layout {
+            keys: answer[2],
+            knobs: answer[3],
+        })
     }
 
     /// Reads the records of every key and knob action on `layer` (from 0), as [`protocol::Keyboard884x::decode`] takes them.
